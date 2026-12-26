@@ -822,9 +822,7 @@ local function CreateMeniscusChannelState(defaultWidth)
 end
 
 local GlassEngine = {
-    OpticalQualityEnabled = true,
-    OriginalRenderQuality = nil,
-    AppliedRenderQuality = nil,
+    OpticalQualityEnabled = false,
     CharacterProtectionEnabled = false,
     AvatarModels = {},
     AvatarRects = {},
@@ -1955,7 +1953,7 @@ local function UpdateGlassPhysicsStep()
         for _, piece in _ipairs(item.BlurPieces) do
             if piece.Part and piece.Mesh then
                 piece.CameraWarp, piece.CameraNormalWarp = cameraWarp, cameraNormalWarp
-                ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY)
+                if not sameShape then ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY) end
                 piece.Part.Size = Vector3.new(bw, bh, maskThickness) * piece.Part.MeshSize
                 piece.LocalCF = CFrame.new(maskX, maskY, -maskDepth)
                 SetGlassPartFrame(piece.Part, cf, piece.LocalCF, partRotation)
@@ -1965,7 +1963,7 @@ local function UpdateGlassPhysicsStep()
         end
 
         if item.Shell then
-            ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy)
+            if not sameShape then ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy) end
             item.Shell.Size = Vector3.new(w, h, thickness) * item.Shell.MeshSize
             item.ShellLocalCF = CFrame.new(cx, cy, -depth)
             SetGlassPartFrame(item.Shell, cf, item.ShellLocalCF, partRotation)
@@ -1988,10 +1986,24 @@ end
 -- 中文說明
 -- 中文說明
 local lastGlassRunTick = 0
+local lastGlassSignature = nil
 UpdateGlassPhysics = function()
     if Session.Destroyed or GlassEngine.Updating then return end
     local nowTick = _osClock()
-    if (nowTick - lastGlassRunTick) < 0.01 then return end
+    if (nowTick - lastGlassRunTick) < 0.08 then return end
+    local camNow = workspace.CurrentCamera
+    if camNow then
+        local sigParts = {_tostring(camNow.CFrame), _tostring(camNow.ViewportSize), _tostring(camNow.FieldOfView)}
+        for _, item in _ipairs(GlassEngine.ActiveList) do
+            local guiNow = item.Gui
+            if guiNow and guiNow.Parent then
+                _tinsert(sigParts, _tostring(guiNow.AbsolutePosition) .. "/" .. _tostring(guiNow.AbsoluteSize) .. "/" .. _tostring(guiNow.Visible))
+            end
+        end
+        local signature = table.concat(sigParts, "|")
+        if signature == lastGlassSignature then return end
+        lastGlassSignature = signature
+    end
     lastGlassRunTick = nowTick
     local ok, err = _pcall(UpdateGlassPhysicsStep)
     GlassEngine.Updating = false
@@ -2001,6 +2013,7 @@ UpdateGlassPhysics = function()
             item.Pos = nil
             item.LastShapedPos = nil
         end
+        lastGlassSignature = nil
         local reason = _tostring(err)
         if Library.LastGlassFallbackReason ~= reason then
             Library.LastGlassFallbackReason = reason
@@ -2026,7 +2039,7 @@ end
 
 local function MakeMeniscus(width, height, radius, targetImage, targetPixels, rimWidth)
     if Session.Destroyed then return nil end
-    local res = 2
+    local res = 1
     local iw, ih = width * res, height * res
     local img = targetImage
     if not img then
@@ -2211,50 +2224,11 @@ local function EnsureChannelMeniscus(channelKey, onReady)
     end)
 end
 
--- 中文說明
--- 中文說明
+-- 不設定遊戲畫質，保留玩家自己的 Roblox 設定
 function GlassEngine.AcquireOpticalQuality()
-    if not GlassEngine.OpticalQualityEnabled or GlassEngine.OriginalRenderQuality ~= nil then return end
-    local ok, rendering, previous = _pcall(function()
-        local rendering = settings().Rendering
-        return rendering, rendering.QualityLevel
-    end)
-    if not ok then
-        Library.LastGlassQualityError = _tostring(rendering)
-        return
-    end
-    local target = Enum.QualityLevel.Level21
-    GlassEngine.OriginalRenderQuality = previous
-    GlassEngine.AppliedRenderQuality = target
-    local applied, message = _pcall(function()
-        rendering.QualityLevel = target
-        assert(rendering.QualityLevel == target, "Render quality override was not applied")
-    end)
-    if applied then
-        Library.LastGlassQualityError = nil
-    else
-        -- 中文說明
-        GlassEngine.ReleaseOpticalQuality()
-        Library.LastGlassQualityError = _tostring(message)
-    end
 end
 
 function GlassEngine.ReleaseOpticalQuality()
-    local previous = GlassEngine.OriginalRenderQuality
-    if previous == nil then return end
-    local ok, message = _pcall(function()
-        local rendering = settings().Rendering
-        -- 中文說明
-        if rendering.QualityLevel == GlassEngine.AppliedRenderQuality then
-            rendering.QualityLevel = previous
-        end
-    end)
-    if not ok then
-        Library.LastGlassQualityError = _tostring(message)
-        return
-    end
-    GlassEngine.OriginalRenderQuality = nil
-    GlassEngine.AppliedRenderQuality = nil
 end
 
 function GlassEngine.Attach(guiObject, meniscusLabel, cornerObj, rimChannel)
@@ -2357,7 +2331,7 @@ end
 function GlassEngine.SetBlur(strength)
     if Session.Destroyed then return end
     strength = _mclamp(strength, 0, MaxBlurIntensity)
-    if GlassOptions.CenterMode ~= "NativeBlur" then strength = 0 end
+    strength = 0
     local hadBlur = GlassOptions.CenterBlur > 0
     GlassOptions.CenterBlur = strength
     EnsureDoF(GetGlassDoFStrength())
@@ -2826,27 +2800,20 @@ function Library:GetGlassRimScatter()
 end
 
 function Library:SetGlassOpticalQualityEnabled(enabled)
-    if Session.Destroyed then return end
-    GlassEngine.OpticalQualityEnabled = enabled == true
-    if GlassEngine.OpticalQualityEnabled then
-        GlassEngine.AcquireOpticalQuality()
-    else
-        GlassEngine.ReleaseOpticalQuality()
-    end
+    GlassEngine.OpticalQualityEnabled = false
     if GlassControlBindings.SyncOpticalQuality then
-        GlassControlBindings.SyncOpticalQuality(GlassEngine.OpticalQualityEnabled)
+        GlassControlBindings.SyncOpticalQuality(false)
     end
 end
 function Library:GetGlassOpticalQualityEnabled()
     return GlassEngine.OpticalQualityEnabled
 end
 function Library:GetGlassOpticalQualityStatus()
-    local ok, level = _pcall(function() return settings().Rendering.QualityLevel end)
     return {
-        Requested = GlassEngine.OpticalQualityEnabled,
-        RenderLevel = ok and _tostring(level) or nil,
-        RefractionQualityActive = ok and level == Enum.QualityLevel.Level21,
-        Error = Library.LastGlassQualityError,
+        Requested = false,
+        RenderLevel = nil,
+        RefractionQualityActive = false,
+        Error = nil,
     }
 end
 
@@ -5198,7 +5165,7 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
     if not Island.Gui or not Island.Gui.Enabled or not Island.Button or not Island.Button.Parent then return end
     if not Island.CompactContainer or not Island.CompactContainer.Visible then return end
     islandAnimAccum += dt
-    if islandAnimAccum < 0.2 then return end
+    if islandAnimAccum < 0.35 then return end
     islandAnimAccum = 0
     local t = _osClock()
     local waveProgress = (_msin(t * 3) + 1) * 0.5
@@ -5838,8 +5805,8 @@ function Library:CreateWindow(config)
         flake.Size = UDim2.new(0, size, 0, size)
         flake.ImageTransparency = 0.8 - (0.6 * depth)
         flake.ZIndex = _mfloor(depth * 3)
-        flake.Position = UDim2.new(startX, 0, -0.1, 0)
-        flake.Rotation = 0
+        flake.Position = UDim2.new(startX, 0, _mrandom() * 0.9, 0)
+        flake.Rotation = _mrandom(0, 360)
         flake.Visible = true
 
         _tinsert(ActiveSnowflakes, {
@@ -11855,7 +11822,7 @@ function Library:CreateWindow(config)
                 for i = #UI_Elements.RotatingGradients, 1, -1 do
                     local rotGrad = UI_Elements.RotatingGradients[i]
                     if rotGrad and rotGrad.Parent then
-                        rotGrad.Rotation = r
+                        if rotGrad.Parent.Visible then rotGrad.Rotation = r end
                         if rotGrad.Color ~= loopSeq then rotGrad.Color = loopSeq end
                     else
                         _tremove(UI_Elements.RotatingGradients, i)
@@ -11892,7 +11859,7 @@ function Library:CreateWindow(config)
                 for i = #UI_Elements.TabGradients, 1, -1 do
                     local grad = UI_Elements.TabGradients[i]
                     if grad and grad.Parent then
-                        grad.Offset = animatedOffset
+                        if grad.Parent.Visible then grad.Offset = animatedOffset end
                     else
                         _tremove(UI_Elements.TabGradients, i)
                     end
@@ -11943,26 +11910,6 @@ function Library:CreateWindow(config)
                     SpawnSnowflake(now)
                 end
 
-                for i = #ActiveSnowflakes, 1, -1 do
-                    local f = ActiveSnowflakes[i]
-                    local inst = f.Inst
-                    if not inst or not inst.Parent then
-                        _tremove(ActiveSnowflakes, i)
-                    else
-                        local elapsed = now - f.StartTime
-                        local progress = elapsed / f.FallDuration
-                        if progress >= 1 then
-                            inst.Visible = false
-                            _tinsert(SnowflakePool, inst)
-                            _tremove(ActiveSnowflakes, i)
-                        else
-                            local currentY = -0.1 + (1.2 * progress)
-                            local currentX = f.StartX + _msin(now * f.SwaySpeed + f.RandomOffset) * f.SwayAmount
-                            inst.Position = UDim2.new(currentX, 0, currentY, 0)
-                            inst.Rotation = elapsed * f.RotSpeed * f.RotDir
-                        end
-                    end
-                end
             end
             end
         end
@@ -12135,15 +12082,6 @@ function Library:CreateWindow(config)
         "Glass_RimScatter"
     )
 
-    opticalQualityCtrl = dfSettingsTab:CreateSwitch(
-        "Glass High Quality (PC)", GlassEngine.OpticalQualityEnabled,
-        "Enable true lensing at a higher graphics cost. Restores the previous render level when disabled or unloaded.",
-        function(enabled)
-            if syncingGlassUI then return end
-            Library:SetGlassOpticalQualityEnabled(enabled)
-        end,
-        "Glass_OpticalQuality"
-    )
 
     centerModeCtrl = dfSettingsTab:CreateDropdown(
         "Glass Center", GlassOptions.CenterMode, { "PreserveEffects", "NativeBlur" },
