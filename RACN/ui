@@ -1741,12 +1741,14 @@ end
 local lastGlassSyncTick = 0
 local UpdateGlassPhysics
 local function SyncGlassCameraCFrame()
+    local now = _osClock()
+    if (now - lastGlassSyncTick) < 0.025 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
 local function SyncGlassCameraCFrameFromSignal()
     local now = _osClock()
-    if (now - lastGlassSyncTick) < 0.004 then return end
+    if (now - lastGlassSyncTick) < 0.025 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
@@ -7184,18 +7186,7 @@ function Library:CreateWindow(config)
     logoIcon.BackgroundTransparency = 1
     logoIcon.ScaleType = Enum.ScaleType.Fit
 
-    local function UpdateLogoTheme()
-        if not LogoFrame or not LogoFrame.Parent then return end
-        local iconId = "72636051843973"
-        if CurrentTheme == "Dream" then
-            iconId = "90308084903285"
-        elseif CurrentTheme == "Ocean" then
-            iconId = "103281926053314"
-        end
-        logoIcon.Image = "rbxthumb://type=Asset&id=" .. iconId .. "&w=150&h=150"
-    end
-    UpdateLogoTheme()
-    _tinsert(UI_Elements.ThemeListeners, UpdateLogoTheme)
+    LoadRACNCatImage(logoIcon)
 
     local SearchFrame = Instance.new("Frame", Sidebar)
     SearchFrame.Name = "SearchArea"
@@ -11840,8 +11831,9 @@ function Library:CreateWindow(config)
     local r = 0
     local gradStepAccum = 0
     local snowSpawnAccum = 0
+    local orbSnowAccum = 0
     local mini3DAccum = 0
-    local GRAD_STEP_INTERVAL = IS_MOBILE and 0.033 or 0.016
+    local GRAD_STEP_INTERVAL = 0.033
     local MINI3D_INTERVAL = 0.033
 
     TrackConnection(RunService.RenderStepped:Connect(function(dt)
@@ -11902,6 +11894,10 @@ function Library:CreateWindow(config)
                 end
             end
 
+            orbSnowAccum += dt
+            if orbSnowAccum >= 0.033 then
+            local orbDt = orbSnowAccum
+            orbSnowAccum = 0
             local pulse = (_msin(now * 3) + 1) * 0.5
             local activeTheme = Themes[CurrentTheme]
 
@@ -11936,7 +11932,7 @@ function Library:CreateWindow(config)
             end
 
             if FallingIconsEnabled then
-                snowSpawnAccum += dt
+                snowSpawnAccum += orbDt
                 if snowSpawnAccum >= 0.22 then
                     snowSpawnAccum = 0
                     SpawnSnowflake(now)
@@ -11962,6 +11958,7 @@ function Library:CreateWindow(config)
                         end
                     end
                 end
+            end
             end
         end
 
@@ -12061,13 +12058,6 @@ function Library:CreateWindow(config)
     InfoTab:CreatePageTitle("Information Hub")
     InfoTab:CreatePageSubTitle("Official Community & Developer Credits")
 
-    InfoTab:CreateOwnerCard({
-        Avatar = "RACN_CAT",
-        Name = "RACN",
-        Role = "👑 OWNER",
-        Bio = "Lead Developer & UI Designer of RACN Hub library. Thank you for your support!",
-        Discord = "discord.gg/aTHb57Mqg6",
-    })
     InfoTab:CreateDiscordCard({
         Banner = "RACN_CAT",
         Avatar = "RACN_CAT",
