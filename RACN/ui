@@ -1753,13 +1753,13 @@ local lastGlassSyncTick = 0
 local UpdateGlassPhysics
 local function SyncGlassCameraCFrame()
     local now = _osClock()
-    if (now - lastGlassSyncTick) < 0.08 then return end
+    if (now - lastGlassSyncTick) < 0.12 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
 local function SyncGlassCameraCFrameFromSignal()
     local now = _osClock()
-    if (now - lastGlassSyncTick) < 0.08 then return end
+    if (now - lastGlassSyncTick) < 0.12 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
@@ -5198,7 +5198,7 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
     if not Island.Gui or not Island.Gui.Enabled or not Island.Button or not Island.Button.Parent then return end
     if not Island.CompactContainer or not Island.CompactContainer.Visible then return end
     islandAnimAccum += dt
-    if islandAnimAccum < 0.12 then return end
+    if islandAnimAccum < 0.2 then return end
     islandAnimAccum = 0
     local t = _osClock()
     local waveProgress = (_msin(t * 3) + 1) * 0.5
@@ -11838,8 +11838,8 @@ function Library:CreateWindow(config)
     local snowSpawnAccum = 0
     local orbSnowAccum = 0
     local mini3DAccum = 0
-    local GRAD_STEP_INTERVAL = 0.1
-    local MINI3D_INTERVAL = 0.1
+    local GRAD_STEP_INTERVAL = 0.16
+    local MINI3D_INTERVAL = 0.16
 
     TrackConnection(RunService.RenderStepped:Connect(function(dt)
         if windowDestroyed or Session.Destroyed or IsAllUIHidden then return end
@@ -11900,7 +11900,7 @@ function Library:CreateWindow(config)
             end
 
             orbSnowAccum += dt
-            if orbSnowAccum >= 0.12 then
+            if orbSnowAccum >= 0.2 then
             local orbDt = orbSnowAccum
             orbSnowAccum = 0
             local pulse = (_msin(now * 3) + 1) * 0.5
