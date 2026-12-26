@@ -1932,6 +1932,7 @@ local function UpdateGlassPhysicsStep()
         item.Viewport = vpSize
         item.Depth = depth
         item.RimWidth = rimWidth
+        local shapedPosChanged = item.LastShapedPos ~= pos
         item.LastShapedPos = pos
 
         SyncEntryMeniscusLabel(item, size, radiusNow, scaleValue)
@@ -1953,7 +1954,7 @@ local function UpdateGlassPhysicsStep()
         for _, piece in _ipairs(item.BlurPieces) do
             if piece.Part and piece.Mesh then
                 piece.CameraWarp, piece.CameraNormalWarp = cameraWarp, cameraNormalWarp
-                if not sameShape then ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY) end
+                if (not sameShape) or shapedPosChanged then ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY) end
                 piece.Part.Size = Vector3.new(bw, bh, maskThickness) * piece.Part.MeshSize
                 piece.LocalCF = CFrame.new(maskX, maskY, -maskDepth)
                 SetGlassPartFrame(piece.Part, cf, piece.LocalCF, partRotation)
@@ -1963,7 +1964,7 @@ local function UpdateGlassPhysicsStep()
         end
 
         if item.Shell then
-            if not sameShape then ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy) end
+            if (not sameShape) or shapedPosChanged then ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy) end
             item.Shell.Size = Vector3.new(w, h, thickness) * item.Shell.MeshSize
             item.ShellLocalCF = CFrame.new(cx, cy, -depth)
             SetGlassPartFrame(item.Shell, cf, item.ShellLocalCF, partRotation)
@@ -1986,24 +1987,10 @@ end
 -- 中文說明
 -- 中文說明
 local lastGlassRunTick = 0
-local lastGlassSignature = nil
 UpdateGlassPhysics = function()
     if Session.Destroyed or GlassEngine.Updating then return end
     local nowTick = _osClock()
-    if (nowTick - lastGlassRunTick) < 0.08 then return end
-    local camNow = workspace.CurrentCamera
-    if camNow then
-        local sigParts = {_tostring(camNow.CFrame), _tostring(camNow.ViewportSize), _tostring(camNow.FieldOfView)}
-        for _, item in _ipairs(GlassEngine.ActiveList) do
-            local guiNow = item.Gui
-            if guiNow and guiNow.Parent then
-                _tinsert(sigParts, _tostring(guiNow.AbsolutePosition) .. "/" .. _tostring(guiNow.AbsoluteSize) .. "/" .. _tostring(guiNow.Visible))
-            end
-        end
-        local signature = table.concat(sigParts, "|")
-        if signature == lastGlassSignature then return end
-        lastGlassSignature = signature
-    end
+    if (nowTick - lastGlassRunTick) < 0.008 then return end
     lastGlassRunTick = nowTick
     local ok, err = _pcall(UpdateGlassPhysicsStep)
     GlassEngine.Updating = false
@@ -2013,7 +2000,6 @@ UpdateGlassPhysics = function()
             item.Pos = nil
             item.LastShapedPos = nil
         end
-        lastGlassSignature = nil
         local reason = _tostring(err)
         if Library.LastGlassFallbackReason ~= reason then
             Library.LastGlassFallbackReason = reason
