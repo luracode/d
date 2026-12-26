@@ -507,7 +507,7 @@ local Themes = {
     },
 }
 
-local CurrentFont = Font.fromName("FredokaOne", Enum.FontWeight.Bold)
+local CurrentFont = Font.fromName("FredokaOne", Enum.FontWeight.Heavy)
 local CurrentFontScale = 1
 local RefreshDynamicIslandLayout = nil
 
@@ -577,7 +577,7 @@ local function RegisterTextObject(obj, skipGradient)
     if not skipGradient then
         obj.TextColor3 = Themes[CurrentTheme].TextColor
     end
-    AttachContrastHalo(obj, 0.75, 0.68)
+    AttachContrastHalo(obj, 1.1, 0.55)
     local base = obj.TextSize
     _tinsert(UI_Elements.TextObjects, { Obj = obj, BaseSize = base })
     if CurrentFontScale ~= 1 then
@@ -596,7 +596,7 @@ local function ApplyTextGradient(obj)
         _tinsert(UI_Elements.TextGradients, grad)
 
         -- Subtle dark halo keeps text crisp on crystal-clear glass over bright, dark, or neon scenes
-        AttachContrastHalo(obj, 0.75, 0.68)
+        AttachContrastHalo(obj, 1.1, 0.55)
 
         task.defer(function()
             if not obj or not obj.Parent then return end
@@ -629,7 +629,7 @@ end
 
 function Library:ApplyFont(fontName)
     local success, newFont = _pcall(function()
-        return Font.fromName(fontName, Enum.FontWeight.Bold)
+        return Font.fromName(fontName, Enum.FontWeight.Heavy)
     end)
     if not success or not newFont then
         local okPlain, plainFont = _pcall(Font.fromName, fontName)
@@ -1065,9 +1065,14 @@ function GlassEngine.EnsureAvatarTracking()
     GlassEngine.AvatarRemovedConn = TrackConn(workspace.DescendantRemoving:Connect(function(instance)
         if GlassEngine.AvatarModels[instance] then GlassEngine.AvatarModels[instance] = nil end
     end))
-    for _, instance in _ipairs(workspace:GetDescendants()) do
-        GlassEngine.TrackAvatarHumanoid(instance)
-    end
+    task.spawn(function()
+        local descendants = workspace:GetDescendants()
+        for idx, instance in _ipairs(descendants) do
+            if Session.Destroyed then return end
+            GlassEngine.TrackAvatarHumanoid(instance)
+            if idx % 400 == 0 then task.wait() end
+        end
+    end)
 end
 
 GlassEngine.AvatarPartsCache = setmetatable({}, { __mode = "k" })
@@ -1079,7 +1084,7 @@ GlassEngine.AvatarPartsDirty = true
 local function GetCachedModelParts(model, now)
     local parts = GlassEngine.AvatarPartsCache[model]
     local stamp = GlassEngine.AvatarPartsStamp[model]
-    if parts and stamp and (now - stamp) < 1.0 then
+    if parts and stamp and (now - stamp) < 2.0 then
         return parts
     end
     local fresh = {}
@@ -1111,7 +1116,7 @@ function GlassEngine.RefreshAvatarRects(camera)
         return false
     end
     local now = _osClock()
-    if (now - GlassEngine.LastAvatarRefreshTick) < 0.066 then
+    if (now - GlassEngine.LastAvatarRefreshTick) < 0.12 then
         return false
     end
     GlassEngine.LastAvatarRefreshTick = now
@@ -1700,6 +1705,10 @@ local function IsGuiEntryVisible(item)
 end
 
 local function GetCachedEffectiveScale(item)
+    local nowScale = _osClock()
+    if item.CachedScaleValue and item.CachedScaleTick and (nowScale - item.CachedScaleTick) < 0.25 then
+        return item.CachedScaleValue
+    end
     local gui = item.Gui
     local screen = item.ScreenGui
     local total = 1
@@ -1717,6 +1726,8 @@ local function GetCachedEffectiveScale(item)
         end
         cur = cur.Parent
     end
+    item.CachedScaleValue = total
+    item.CachedScaleTick = nowScale
     return total
 end
 
@@ -1753,18 +1764,7 @@ local function SyncGlassCameraCFrameFromSignal()
 end
 
 local function BindGlassCameraSync(cam)
-    if not GlassEngine.RenderSteppedSyncConn then
-        GlassEngine.RenderSteppedSyncConn = RunService.RenderStepped:Connect(SyncGlassCameraCFrame)
-    end
-    if GlassEngine.CamRef == cam and GlassEngine.CamCFrameConn then return end
-    if GlassEngine.CamCFrameConn then
-        _pcall(_disconnectConn, GlassEngine.CamCFrameConn)
-        GlassEngine.CamCFrameConn = nil
-    end
     GlassEngine.CamRef = cam
-    if cam then
-        GlassEngine.CamCFrameConn = cam:GetPropertyChangedSignal("CFrame"):Connect(SyncGlassCameraCFrameFromSignal)
-    end
 end
 
 local function UpdateGlassPhysicsStep()
@@ -1987,8 +1987,12 @@ end
 
 -- A transient destroyed Instance must never leave Updating latched forever,
 -- freezing visible glass at its last world position.
+local lastGlassRunTick = 0
 UpdateGlassPhysics = function()
     if Session.Destroyed or GlassEngine.Updating then return end
+    local nowTick = _osClock()
+    if (nowTick - lastGlassRunTick) < 0.01 then return end
+    lastGlassRunTick = nowTick
     local ok, err = _pcall(UpdateGlassPhysicsStep)
     GlassEngine.Updating = false
     if not ok then
@@ -2117,7 +2121,7 @@ local function MakeMeniscus(width, height, radius, targetImage, targetPixels, ri
                 end
             end
         end
-        if yy % 32 == 0 then task.wait() end
+        if yy % 16 == 0 then task.wait() end
     end
 
     if Session.Destroyed then return nil end
@@ -2310,7 +2314,6 @@ function GlassEngine.Attach(guiObject, meniscusLabel, cornerObj, rimChannel)
         BindRenderStepSafe("RACNLG_GlassUpdate", 2147483647, UpdateGlassPhysics)
         -- Sea 6 also changes camera matrices from unbound render callbacks.
         -- Follow those after the priority pass; unchanged shapes use the cache.
-        GlassEngine.PreRenderConn = RunService.PreRender:Connect(UpdateGlassPhysics)
     end
     return entry
 end
@@ -5195,7 +5198,7 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
     if not Island.Gui or not Island.Gui.Enabled or not Island.Button or not Island.Button.Parent then return end
     if not Island.CompactContainer or not Island.CompactContainer.Visible then return end
     islandAnimAccum += dt
-    if islandAnimAccum < 0.032 then return end
+    if islandAnimAccum < 0.045 then return end
     islandAnimAccum = 0
     local t = _osClock()
     local waveProgress = (_msin(t * 3) + 1) * 0.5
@@ -7179,10 +7182,12 @@ function Library:CreateWindow(config)
     LogoFrame.Name = "LogoArea"
     LogoFrame.BackgroundTransparency = 1
     LogoFrame.LayoutOrder = 1
-    LogoFrame.Size = UDim2.new(1, -10, 0, 120)
+    LogoFrame.Size = UDim2.new(1, -10, 0, 100)
 
     local logoIcon = Instance.new("ImageLabel", LogoFrame)
-    logoIcon.Size = UDim2.new(1, 0, 1, 0)
+    logoIcon.AnchorPoint = Vector2.new(0.5, 0.5)
+    logoIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
+    logoIcon.Size = UDim2.new(0.84, 0, 0.84, 0)
     logoIcon.BackgroundTransparency = 1
     logoIcon.ScaleType = Enum.ScaleType.Fit
 
@@ -11833,8 +11838,8 @@ function Library:CreateWindow(config)
     local snowSpawnAccum = 0
     local orbSnowAccum = 0
     local mini3DAccum = 0
-    local GRAD_STEP_INTERVAL = 0.033
-    local MINI3D_INTERVAL = 0.033
+    local GRAD_STEP_INTERVAL = 0.05
+    local MINI3D_INTERVAL = 0.05
 
     TrackConnection(RunService.RenderStepped:Connect(function(dt)
         if windowDestroyed or Session.Destroyed or IsAllUIHidden then return end
@@ -11851,7 +11856,7 @@ function Library:CreateWindow(config)
                     local rotGrad = UI_Elements.RotatingGradients[i]
                     if rotGrad and rotGrad.Parent then
                         rotGrad.Rotation = r
-                        rotGrad.Color = loopSeq
+                        if rotGrad.Color ~= loopSeq then rotGrad.Color = loopSeq end
                     else
                         _tremove(UI_Elements.RotatingGradients, i)
                     end
@@ -11895,7 +11900,7 @@ function Library:CreateWindow(config)
             end
 
             orbSnowAccum += dt
-            if orbSnowAccum >= 0.033 then
+            if orbSnowAccum >= 0.05 then
             local orbDt = orbSnowAccum
             orbSnowAccum = 0
             local pulse = (_msin(now * 3) + 1) * 0.5
