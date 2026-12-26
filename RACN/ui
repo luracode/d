@@ -1932,7 +1932,6 @@ local function UpdateGlassPhysicsStep()
         item.Viewport = vpSize
         item.Depth = depth
         item.RimWidth = rimWidth
-        local shapedPosChanged = item.LastShapedPos ~= pos
         item.LastShapedPos = pos
 
         SyncEntryMeniscusLabel(item, size, radiusNow, scaleValue)
@@ -1954,7 +1953,7 @@ local function UpdateGlassPhysicsStep()
         for _, piece in _ipairs(item.BlurPieces) do
             if piece.Part and piece.Mesh then
                 piece.CameraWarp, piece.CameraNormalWarp = cameraWarp, cameraNormalWarp
-                if (not sameShape) or shapedPosChanged then ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY) end
+                ShapeBlurMask(piece, bw, bh, br, maskDepth, maskThickness, maskX, maskY)
                 piece.Part.Size = Vector3.new(bw, bh, maskThickness) * piece.Part.MeshSize
                 piece.LocalCF = CFrame.new(maskX, maskY, -maskDepth)
                 SetGlassPartFrame(piece.Part, cf, piece.LocalCF, partRotation)
@@ -1964,7 +1963,7 @@ local function UpdateGlassPhysicsStep()
         end
 
         if item.Shell then
-            if (not sameShape) or shapedPosChanged then ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy) end
+            ShapeShell(item, w, h, r, unit, depth, thickness, cx, cy)
             item.Shell.Size = Vector3.new(w, h, thickness) * item.Shell.MeshSize
             item.ShellLocalCF = CFrame.new(cx, cy, -depth)
             SetGlassPartFrame(item.Shell, cf, item.ShellLocalCF, partRotation)
@@ -1990,7 +1989,7 @@ local lastGlassRunTick = 0
 UpdateGlassPhysics = function()
     if Session.Destroyed or GlassEngine.Updating then return end
     local nowTick = _osClock()
-    if (nowTick - lastGlassRunTick) < 0.008 then return end
+    if (nowTick - lastGlassRunTick) < 0.01 then return end
     lastGlassRunTick = nowTick
     local ok, err = _pcall(UpdateGlassPhysicsStep)
     GlassEngine.Updating = false
@@ -2025,7 +2024,7 @@ end
 
 local function MakeMeniscus(width, height, radius, targetImage, targetPixels, rimWidth)
     if Session.Destroyed then return nil end
-    local res = 1
+    local res = 2
     local iw, ih = width * res, height * res
     local img = targetImage
     if not img then
@@ -2317,7 +2316,7 @@ end
 function GlassEngine.SetBlur(strength)
     if Session.Destroyed then return end
     strength = _mclamp(strength, 0, MaxBlurIntensity)
-    strength = 0
+    if GlassOptions.CenterMode ~= "NativeBlur" then strength = 0 end
     local hadBlur = GlassOptions.CenterBlur > 0
     GlassOptions.CenterBlur = strength
     EnsureDoF(GetGlassDoFStrength())
@@ -5151,7 +5150,7 @@ TrackConn(RunService.RenderStepped:Connect(function(dt)
     if not Island.Gui or not Island.Gui.Enabled or not Island.Button or not Island.Button.Parent then return end
     if not Island.CompactContainer or not Island.CompactContainer.Visible then return end
     islandAnimAccum += dt
-    if islandAnimAccum < 0.35 then return end
+    if islandAnimAccum < 0.2 then return end
     islandAnimAccum = 0
     local t = _osClock()
     local waveProgress = (_msin(t * 3) + 1) * 0.5
@@ -5791,8 +5790,8 @@ function Library:CreateWindow(config)
         flake.Size = UDim2.new(0, size, 0, size)
         flake.ImageTransparency = 0.8 - (0.6 * depth)
         flake.ZIndex = _mfloor(depth * 3)
-        flake.Position = UDim2.new(startX, 0, _mrandom() * 0.9, 0)
-        flake.Rotation = _mrandom(0, 360)
+        flake.Position = UDim2.new(startX, 0, -0.1, 0)
+        flake.Rotation = 0
         flake.Visible = true
 
         _tinsert(ActiveSnowflakes, {
@@ -11808,7 +11807,7 @@ function Library:CreateWindow(config)
                 for i = #UI_Elements.RotatingGradients, 1, -1 do
                     local rotGrad = UI_Elements.RotatingGradients[i]
                     if rotGrad and rotGrad.Parent then
-                        if rotGrad.Parent.Visible then rotGrad.Rotation = r end
+                        rotGrad.Rotation = r
                         if rotGrad.Color ~= loopSeq then rotGrad.Color = loopSeq end
                     else
                         _tremove(UI_Elements.RotatingGradients, i)
@@ -11845,7 +11844,7 @@ function Library:CreateWindow(config)
                 for i = #UI_Elements.TabGradients, 1, -1 do
                     local grad = UI_Elements.TabGradients[i]
                     if grad and grad.Parent then
-                        if grad.Parent.Visible then grad.Offset = animatedOffset end
+                        grad.Offset = animatedOffset
                     else
                         _tremove(UI_Elements.TabGradients, i)
                     end
@@ -11896,6 +11895,26 @@ function Library:CreateWindow(config)
                     SpawnSnowflake(now)
                 end
 
+                for i = #ActiveSnowflakes, 1, -1 do
+                    local f = ActiveSnowflakes[i]
+                    local inst = f.Inst
+                    if not inst or not inst.Parent then
+                        _tremove(ActiveSnowflakes, i)
+                    else
+                        local elapsed = now - f.StartTime
+                        local progress = elapsed / f.FallDuration
+                        if progress >= 1 then
+                            inst.Visible = false
+                            _tinsert(SnowflakePool, inst)
+                            _tremove(ActiveSnowflakes, i)
+                        else
+                            local currentY = -0.1 + (1.2 * progress)
+                            local currentX = f.StartX + _msin(now * f.SwaySpeed + f.RandomOffset) * f.SwayAmount
+                            inst.Position = UDim2.new(currentX, 0, currentY, 0)
+                            inst.Rotation = elapsed * f.RotSpeed * f.RotDir
+                        end
+                    end
+                end
             end
             end
         end
