@@ -1,7 +1,7 @@
 --[[
     RACN Hub UI Library — Liquid Glass Edition (Self-Contained)
-    液態玻璃材質與靈動島
-    回傳：介面庫
+    Refactored from New-Library.lua + dynamic.lua Liquid Glass material & Dynamic Island
+    Returns: Library
 ]]
 
 local Library = {
@@ -20,7 +20,7 @@ local Library = {
 }
 
 --// ============================================================================
--- 中文說明
+--// Cached Services & Builtins (Luraph-VM Friendly)
 --// ============================================================================
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -107,7 +107,7 @@ local COLOR_GRAY_OFF = Color3.fromHex("#969696")
 local COLOR_TEXT_HALO = Color3.fromRGB(8, 10, 16)
 
 --// ============================================================================
--- 中文說明
+--// Hoisted Safe Helpers (Zero per-call closure overhead)
 --// ============================================================================
 local function _disconnectConn(conn)
     conn:Disconnect()
@@ -126,9 +126,9 @@ local function _unbindRenderStep(name)
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 1: Lifecycle & Resource Manager
 --// ============================================================================
--- 中文說明
+-- Clean up any prior library session AND any running dynamic.lua demo instance
 if _type(Env.RACNLiquidGlassLibraryCleanup) == "function" then
     _pcall(Env.RACNLiquidGlassLibraryCleanup)
 end
@@ -259,7 +259,7 @@ local function ParentGui(gui, displayOrder)
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 2: Theme, Font & Adaptive Typography System
 --// ============================================================================
 local IS_MOBILE = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 local MAX_PARTICLES = IS_MOBILE and 7 or 12
@@ -507,12 +507,12 @@ local Themes = {
     },
 }
 
-local CurrentFont = Font.fromName("FredokaOne", Enum.FontWeight.Heavy)
+local CurrentFont = Font.fromName("FredokaOne", Enum.FontWeight.Bold)
 local CurrentFontScale = 1
 local RefreshDynamicIslandLayout = nil
 
--- 中文說明
--- 中文說明
+-- Layout is measured in unscaled GUI units. A visual UIScale tween must not
+-- reflow every row and feed its new height back into the live layout each frame.
 local LayoutTransforms = setmetatable({}, { __mode = "k" })
 local LayoutRefreshQueued = false
 local LayoutRefreshNeeded = false
@@ -577,7 +577,7 @@ local function RegisterTextObject(obj, skipGradient)
     if not skipGradient then
         obj.TextColor3 = Themes[CurrentTheme].TextColor
     end
-    AttachContrastHalo(obj, 1.1, 0.55)
+    AttachContrastHalo(obj, 0.75, 0.68)
     local base = obj.TextSize
     _tinsert(UI_Elements.TextObjects, { Obj = obj, BaseSize = base })
     if CurrentFontScale ~= 1 then
@@ -595,8 +595,8 @@ local function ApplyTextGradient(obj)
         grad.Color = Themes[CurrentTheme].TextContrast
         _tinsert(UI_Elements.TextGradients, grad)
 
-        -- 中文說明
-        AttachContrastHalo(obj, 1.1, 0.55)
+        -- Subtle dark halo keeps text crisp on crystal-clear glass over bright, dark, or neon scenes
+        AttachContrastHalo(obj, 0.75, 0.68)
 
         task.defer(function()
             if not obj or not obj.Parent then return end
@@ -629,7 +629,7 @@ end
 
 function Library:ApplyFont(fontName)
     local success, newFont = _pcall(function()
-        return Font.fromName(fontName, Enum.FontWeight.Heavy)
+        return Font.fromName(fontName, Enum.FontWeight.Bold)
     end)
     if not success or not newFont then
         local okPlain, plainFont = _pcall(Font.fromName, fontName)
@@ -776,18 +776,18 @@ local function SetupAdaptiveRow(row, titleLabel, descLabel, rightMargin, leftOff
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 3: Liquid Glass Renderer (Inherited from dynamic.lua)
 --// ============================================================================
 local MaxBlurIntensity = 0.20
 local MinRimWidth = 0.5
 local MaxRimWidth = 8.0
 
 local GlassOptions = {
-    -- 中文說明
-    -- 中文說明
+    -- Native Glass hides translucent scene effects behind its surface.
+    -- PreserveEffects keeps the center open; NativeBlur opts into that tradeoff.
     CenterMode = "PreserveEffects",
     CenterBlur = 0,
-    -- 中文說明
+    -- Near-field DoF can affect close scenery outside the UI; opt in explicitly.
     RimScatter = 0,
     MainRimWidthPx = 4.0,
     IslandRimWidthPx = 3.0,
@@ -822,8 +822,10 @@ local function CreateMeniscusChannelState(defaultWidth)
 end
 
 local GlassEngine = {
-    OpticalQualityEnabled = false,
-    CharacterProtectionEnabled = false,
+    OpticalQualityEnabled = true,
+    OriginalRenderQuality = nil,
+    AppliedRenderQuality = nil,
+    CharacterProtectionEnabled = true,
     AvatarModels = {},
     AvatarRects = {},
     AvatarRectCount = 0,
@@ -846,8 +848,8 @@ local GlassEngine = {
     MeniscusReady = false,
 }
 
--- 中文說明
--- 中文說明
+-- Subdivide straight edges as well as corners so a covered patch can be removed
+-- without disabling a complete side of the window.
 local CORNER_ARC_SEGS, STRAIGHT_EDGE_STEPS = 16, 16
 local POINTS_PER_SIDE = CORNER_ARC_SEGS + 1 + STRAIGHT_EDGE_STEPS
 local SHELL_STEPS, SHELL_SIDES = POINTS_PER_SIDE * 4, 29
@@ -877,10 +879,10 @@ end
 
 local MASK_STEPS = SHELL_STEPS
 
--- 中文說明
--- 中文說明
--- 中文說明
--- 中文說明
+-- Sea 6 can shear/scale the camera basis. Roblox's view projection uses its
+-- transpose, so multiplying geometry by the raw CFrame does NOT cancel it.
+-- Use the inverse transpose basis for screen-locked geometry, without changing
+-- the game's camera or its effects.
 local function GetGlassRenderFrame(cam)
     local cf = cam:GetRenderCFrame()
     local right, up, back = cf.RightVector, cf.UpVector, -cf.LookVector
@@ -890,8 +892,8 @@ local function GetGlassRenderFrame(cam)
     local invDet = 1 / determinant
     local placement = CFrame.fromMatrix(cf.Position, coRight * invDet,
         back:Cross(right) * invDet, right:Cross(up) * invDet)
-    -- 中文說明
-    -- 中文說明
+    -- BaseParts normalize their CFrame basis. Put the remaining affine warp
+    -- into mesh vertices so both the center AND the rounded outline stay locked.
     local rotation = placement:Orthonormalize().Rotation
     local warp = rotation:ToObjectSpace(placement.Rotation)
     local normalWarp = rotation:ToObjectSpace(cf.Rotation)
@@ -902,8 +904,8 @@ local function ComputeAdaptiveGlassDepth(cam, cf)
     local nearMin = _mmax(-cam.NearPlaneZ + 0.05, 0.22)
     local cp = cf.Position
     local maxCoord = _mmax(_mabs(cp.X), _mabs(cp.Y), _mabs(cp.Z), 1)
-    -- 中文說明
-    -- 中文說明
+    -- World-space MeshParts use float32 positions. Keep their projected rounding
+    -- error subpixel even far out at sea; a fixed 0.42 studs magnifies it badly.
     local tanHalfFov = _mtan(_mrad(cam.FieldOfView) * 0.5)
     local focalPixels = cam.ViewportSize.Y / (2 * tanHalfFov)
     local targetDepth = _mmax(nearMin, maxCoord * (2 ^ -23) * focalPixels / 0.25)
@@ -944,8 +946,8 @@ local function ShapeShell(entry, w, h, r, unit, planeDepth, thickness, cx, cy)
     local ids, normals = entry.ShellVertices, entry.ShellNormals
     local safeR = _mclamp(r, unit * 1.5, _mmin(w, h) * 0.49)
     local targetRim = (entry.RimChannel == "Island") and GlassOptions.IslandRimWidthPx or GlassOptions.MainRimWidthPx
-    -- 中文說明
-    -- 中文說明
+    -- A continuous convex shoulder, rather than a torus with opposing normals.
+    -- The optical band is wider than the highlight and ends with a flat normal.
     local band = _mclamp(targetRim * unit * 3, unit * 0.5, safeR * 0.90)
     local normalStrength = 0.90 * _mmin(band / (unit * 12), 1)
     local outerW, outerH = w - unit * 0.5, h - unit * 0.5
@@ -985,11 +987,11 @@ local function ShapeShell(entry, w, h, r, unit, planeDepth, thickness, cx, cy)
                 py = py * projection + (cy or 0) * invH * (projection - 1)
             end
             local position = WarpGlassPoint(Vector3.new(px, py, z), meshScale, entry.CameraWarp)
-            -- 中文說明
-            -- 中文說明
-            -- 中文說明
-            -- 中文說明
-            -- 中文說明
+            -- Store a normal in normalized mesh coordinates. Part scaling then
+            -- restores the intended screen-space optical slope, independent of aspect.
+            -- Roblox's screen-space glass offset depends on the view ray. A
+            -- camera-facing plane normal still shifts off-center pixels. Cancel
+            -- that base shift so both ends of the shoulder join the clear scene.
             local viewSlopeX, viewSlopeY = 0, 0
             if hasProjection then
                 local distance = planeDepth - z * thickness
@@ -1012,8 +1014,8 @@ local function ShapeShell(entry, w, h, r, unit, planeDepth, thickness, cx, cy)
     end
 end
 
--- 中文說明
--- 中文說明
+-- Keep face IDs per perimeter strip. Removing covered faces leaves an actual
+-- opening in the glass pass, rather than trying to make an avatar more opaque.
 function GlassEngine.SetShellStripVisible(entry, stripIndex, visible)
     local mesh = entry.EditableShell
     local strips = entry.ShellStrips
@@ -1058,19 +1060,14 @@ end
 function GlassEngine.EnsureAvatarTracking()
     if Session.Destroyed or GlassEngine.AvatarTrackingReady then return end
     GlassEngine.AvatarTrackingReady = true
-    -- 中文說明
+    -- Scan once. Later character spawns and removals update the registry by event.
     GlassEngine.AvatarAddedConn = TrackConn(workspace.DescendantAdded:Connect(GlassEngine.TrackAvatarHumanoid))
     GlassEngine.AvatarRemovedConn = TrackConn(workspace.DescendantRemoving:Connect(function(instance)
         if GlassEngine.AvatarModels[instance] then GlassEngine.AvatarModels[instance] = nil end
     end))
-    task.spawn(function()
-        local descendants = workspace:GetDescendants()
-        for idx, instance in _ipairs(descendants) do
-            if Session.Destroyed then return end
-            GlassEngine.TrackAvatarHumanoid(instance)
-            if idx % 400 == 0 then task.wait() end
-        end
-    end)
+    for _, instance in _ipairs(workspace:GetDescendants()) do
+        GlassEngine.TrackAvatarHumanoid(instance)
+    end
 end
 
 GlassEngine.AvatarPartsCache = setmetatable({}, { __mode = "k" })
@@ -1082,7 +1079,7 @@ GlassEngine.AvatarPartsDirty = true
 local function GetCachedModelParts(model, now)
     local parts = GlassEngine.AvatarPartsCache[model]
     local stamp = GlassEngine.AvatarPartsStamp[model]
-    if parts and stamp and (now - stamp) < 2.0 then
+    if parts and stamp and (now - stamp) < 1.0 then
         return parts
     end
     local fresh = {}
@@ -1114,7 +1111,7 @@ function GlassEngine.RefreshAvatarRects(camera)
         return false
     end
     local now = _osClock()
-    if (now - GlassEngine.LastAvatarRefreshTick) < 0.12 then
+    if (now - GlassEngine.LastAvatarRefreshTick) < 0.066 then
         return false
     end
     GlassEngine.LastAvatarRefreshTick = now
@@ -1140,8 +1137,8 @@ function GlassEngine.RefreshAvatarRects(camera)
         local extentZ = _mabs(axisX:Dot(forward)) * hx + _mabs(axisY:Dot(forward)) * hy + _mabs(axisZ:Dot(forward)) * hz
         local farDepth = depth + extentZ
         if farDepth > near then
-            -- 中文說明
-            -- 中文說明
+            -- Project a conservative camera-space box clipped at the near plane.
+            -- An off-screen NPC crossing that plane must not cover the full UI.
             local nearDepth = _mmax(depth - extentZ, near)
             local left, rightEdge = x - extentX, x + extentX
             local bottom, top = y - extentY, y + extentY
@@ -1150,8 +1147,8 @@ function GlassEngine.RefreshAvatarRects(camera)
             local minY = halfY - top * focal / (top > 0 and nearDepth or farDepth)
             local maxY = halfY - bottom * focal / (bottom < 0 and nearDepth or farDepth)
             if depth - extentZ > near then
-                -- 中文說明
-                -- 中文說明
+                -- Project the actual oriented box corners. Combining independent
+                -- camera-space extrema exaggerates long diagonal accessories.
                 minX, minY, maxX, maxY = math.huge, math.huge, -math.huge, -math.huge
                 for corner = 0, 7 do
                     local localX = (corner % 2 == 0) and -hx or hx
@@ -1174,7 +1171,7 @@ function GlassEngine.RefreshAvatarRects(camera)
             end
         end
     end
-    -- 中文說明
+    -- Distance-cull distant/behind-camera models and use cached BasePart lists.
     for humanoid, model in _pairs(GlassEngine.AvatarModels) do
         if humanoid.Parent == model and model.Parent and model:IsDescendantOf(workspace) then
             local root = GetCachedModelRoot(model)
@@ -1225,8 +1222,8 @@ function GlassEngine.ApplyCharacterProtection(entry, position, size, radius, scr
             break
         end
     end
-    -- 中文說明
-    -- 中文說明
+    -- A single full-panel native blur mask cannot cut a local avatar opening.
+    -- Pause it while an avatar overlaps this panel; resume after the overlap.
     for _, piece in _ipairs(entry.BlurPieces) do
         if piece.Part then
             local target = pausedMask and 1 or 0.9999999
@@ -1326,7 +1323,7 @@ local function BuildShell(entry)
     end
     local optical = Instance.new("Model")
     optical.Name = "RACNLG_RefractionShell"
-    -- 中文說明
+    -- Remain detached until the first exact shape/transform is ready.
     part.Parent = optical
 
     local highlight = Instance.new("Highlight")
@@ -1703,10 +1700,6 @@ local function IsGuiEntryVisible(item)
 end
 
 local function GetCachedEffectiveScale(item)
-    local nowScale = _osClock()
-    if item.CachedScaleValue and item.CachedScaleTick and (nowScale - item.CachedScaleTick) < 0.25 then
-        return item.CachedScaleValue
-    end
     local gui = item.Gui
     local screen = item.ScreenGui
     local total = 1
@@ -1724,8 +1717,6 @@ local function GetCachedEffectiveScale(item)
         end
         cur = cur.Parent
     end
-    item.CachedScaleValue = total
-    item.CachedScaleTick = nowScale
     return total
 end
 
@@ -1750,19 +1741,28 @@ end
 local lastGlassSyncTick = 0
 local UpdateGlassPhysics
 local function SyncGlassCameraCFrame()
-    local now = _osClock()
-    if (now - lastGlassSyncTick) < 0.12 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
 local function SyncGlassCameraCFrameFromSignal()
     local now = _osClock()
-    if (now - lastGlassSyncTick) < 0.12 then return end
+    if (now - lastGlassSyncTick) < 0.004 then return end
     if UpdateGlassPhysics then UpdateGlassPhysics() end
 end
 
 local function BindGlassCameraSync(cam)
+    if not GlassEngine.RenderSteppedSyncConn then
+        GlassEngine.RenderSteppedSyncConn = RunService.RenderStepped:Connect(SyncGlassCameraCFrame)
+    end
+    if GlassEngine.CamRef == cam and GlassEngine.CamCFrameConn then return end
+    if GlassEngine.CamCFrameConn then
+        _pcall(_disconnectConn, GlassEngine.CamCFrameConn)
+        GlassEngine.CamCFrameConn = nil
+    end
     GlassEngine.CamRef = cam
+    if cam then
+        GlassEngine.CamCFrameConn = cam:GetPropertyChangedSignal("CFrame"):Connect(SyncGlassCameraCFrameFromSignal)
+    end
 end
 
 local function UpdateGlassPhysicsStep()
@@ -1904,15 +1904,15 @@ local function UpdateGlassPhysicsStep()
             continue
         end
 
-        -- 中文說明
-        -- 中文說明
-        -- 中文說明
+        -- Project directly in camera space. ScreenPointToRay can use a stale
+        -- camera transform during rapid CFrame changes, mixing two orientations.
+        -- AbsolutePosition uses screen-inset coordinates, including IgnoreGuiInset.
         local px, py = pos.X + size.X * 0.5, pos.Y + size.Y * 0.5
         local cx = (px + screenInset.X - vpSize.X * 0.5) * unit
         local cy = (vpSize.Y * 0.5 - py - screenInset.Y) * unit
         local thickness = _mmax(unit * GlassOptions.RimDepthPx, 0.001)
         local maskThickness = _mmax(unit * 0.5, 0.001)
-        -- 中文說明
+        -- Keep BlurMask strictly behind Shell's back face so Glass BlurMask never erases Glass Shell refraction
         local maskDepth = depth + thickness * 0.70 + maskThickness
         if maskDepth > maxMaskDepth then
             maxMaskDepth = maskDepth
@@ -1945,8 +1945,8 @@ local function UpdateGlassPhysicsStep()
         local bh = _mmax(h - inset * 2, unit * 2)
         local br = _mmax(r - inset, unit)
 
-        -- 中文說明
-        -- 中文說明
+        -- The mask is behind the shell: scale both its center and outline to
+        -- that plane, otherwise it shrinks and drifts towards the screen center.
         local maskScale = maskDepth / depth
         local maskX, maskY = cx * maskScale, cy * maskScale
         bw, bh, br = bw * maskScale, bh * maskScale, br * maskScale
@@ -1983,14 +1983,10 @@ local function UpdateGlassPhysicsStep()
     GlassEngine.Updating = false
 end
 
--- 中文說明
--- 中文說明
-local lastGlassRunTick = 0
+-- A transient destroyed Instance must never leave Updating latched forever,
+-- freezing visible glass at its last world position.
 UpdateGlassPhysics = function()
     if Session.Destroyed or GlassEngine.Updating then return end
-    local nowTick = _osClock()
-    if (nowTick - lastGlassRunTick) < 0.01 then return end
-    lastGlassRunTick = nowTick
     local ok, err = _pcall(UpdateGlassPhysicsStep)
     GlassEngine.Updating = false
     if not ok then
@@ -2007,7 +2003,7 @@ UpdateGlassPhysics = function()
     end
 end
 
--- 中文說明
+-- Procedural meniscus pixel generator (reuses single EditableImage + buffer)
 local function ShouldUseVoxelOpticalRim()
     local pid = game.PlaceId
     if pid == 2753915549 or pid == 4442272183 or pid == 7449423635 then
@@ -2065,8 +2061,8 @@ local function MakeMeniscus(width, height, radius, targetImage, targetPixels, ri
                 local light = _mmax(-nx * 0.64 - ny * 0.77, 0)
                 local bounce = _mmax(nx * 0.73 + ny * 0.68, 0)
                 local coverage = _mmin(_mmax(-distance + 0.5, 0), 1)
-                -- 中文說明
-                -- 中文說明
+                -- Soft shoulder and inner caustic, confined to the rim texture.
+                -- This is an optical accent, not a scene-blur replacement.
                 local scatterShoulder = _mexp(-((t - 2.2) / 2.1) ^ 2)
                 local causticShoulder = _mexp(-((t - 5.0) / 2.4) ^ 2)
                 local rimScatter = scatterShoulder * (0.025 + light ^ 3 * 0.12 + bounce ^ 4 * 0.08)
@@ -2119,7 +2115,7 @@ local function MakeMeniscus(width, height, radius, targetImage, targetPixels, ri
                 end
             end
         end
-        if yy % 16 == 0 then task.wait() end
+        if yy % 32 == 0 then task.wait() end
     end
 
     if Session.Destroyed then return nil end
@@ -2209,11 +2205,50 @@ local function EnsureChannelMeniscus(channelKey, onReady)
     end)
 end
 
--- 不設定遊戲畫質，保留玩家自己的 Roblox 設定
+-- Refraction is omitted by Roblox at low render quality. Acquire this setting
+-- once per session; never force Lighting technology or poll/overwrite user changes.
 function GlassEngine.AcquireOpticalQuality()
+    if not GlassEngine.OpticalQualityEnabled or GlassEngine.OriginalRenderQuality ~= nil then return end
+    local ok, rendering, previous = _pcall(function()
+        local rendering = settings().Rendering
+        return rendering, rendering.QualityLevel
+    end)
+    if not ok then
+        Library.LastGlassQualityError = _tostring(rendering)
+        return
+    end
+    local target = Enum.QualityLevel.Level21
+    GlassEngine.OriginalRenderQuality = previous
+    GlassEngine.AppliedRenderQuality = target
+    local applied, message = _pcall(function()
+        rendering.QualityLevel = target
+        assert(rendering.QualityLevel == target, "Render quality override was not applied")
+    end)
+    if applied then
+        Library.LastGlassQualityError = nil
+    else
+        -- A host may reject this setting. Expose the failure without touching lighting.
+        GlassEngine.ReleaseOpticalQuality()
+        Library.LastGlassQualityError = _tostring(message)
+    end
 end
 
 function GlassEngine.ReleaseOpticalQuality()
+    local previous = GlassEngine.OriginalRenderQuality
+    if previous == nil then return end
+    local ok, message = _pcall(function()
+        local rendering = settings().Rendering
+        -- Preserve any later change made by the user or another owner.
+        if rendering.QualityLevel == GlassEngine.AppliedRenderQuality then
+            rendering.QualityLevel = previous
+        end
+    end)
+    if not ok then
+        Library.LastGlassQualityError = _tostring(message)
+        return
+    end
+    GlassEngine.OriginalRenderQuality = nil
+    GlassEngine.AppliedRenderQuality = nil
 end
 
 function GlassEngine.Attach(guiObject, meniscusLabel, cornerObj, rimChannel)
@@ -2243,8 +2278,8 @@ function GlassEngine.Attach(guiObject, meniscusLabel, cornerObj, rimChannel)
     SetMaskEnabled(entry, GlassOptions.CenterBlur > 0)
     _tinsert(GlassEngine.ActiveList, entry)
 
-    -- 中文說明
-    -- 中文說明
+    -- GUI layout/input can change after the render callback. Follow the actual
+    -- absolute geometry immediately instead of displaying a previous-frame mask.
     entry.LayoutConns = {}
     for _, property in _ipairs({"AbsolutePosition", "AbsoluteSize"}) do
         _tinsert(entry.LayoutConns, guiObject:GetPropertyChangedSignal(property):Connect(UpdateGlassPhysics))
@@ -2271,8 +2306,9 @@ function GlassEngine.Attach(guiObject, meniscusLabel, cornerObj, rimChannel)
     if not GlassEngine.Bound then
         GlassEngine.Bound = true
         BindRenderStepSafe("RACNLG_GlassUpdate", 2147483647, UpdateGlassPhysics)
-        -- 中文說明
-        -- 中文說明
+        -- Sea 6 also changes camera matrices from unbound render callbacks.
+        -- Follow those after the priority pass; unchanged shapes use the cache.
+        GlassEngine.PreRenderConn = RunService.PreRender:Connect(UpdateGlassPhysics)
     end
     return entry
 end
@@ -2582,7 +2618,7 @@ local function AttachGlassChrome(hostFrame, cornerObj, options)
     return surfaceInfo
 end
 
--- 中文說明
+-- Glass settings state & synced UI callbacks
 local GlassControlBindings = {
     SyncCharacterProtection = nil,
     SyncRimScatter = nil,
@@ -2785,24 +2821,31 @@ function Library:GetGlassRimScatter()
 end
 
 function Library:SetGlassOpticalQualityEnabled(enabled)
-    GlassEngine.OpticalQualityEnabled = false
+    if Session.Destroyed then return end
+    GlassEngine.OpticalQualityEnabled = enabled == true
+    if GlassEngine.OpticalQualityEnabled then
+        GlassEngine.AcquireOpticalQuality()
+    else
+        GlassEngine.ReleaseOpticalQuality()
+    end
     if GlassControlBindings.SyncOpticalQuality then
-        GlassControlBindings.SyncOpticalQuality(false)
+        GlassControlBindings.SyncOpticalQuality(GlassEngine.OpticalQualityEnabled)
     end
 end
 function Library:GetGlassOpticalQualityEnabled()
     return GlassEngine.OpticalQualityEnabled
 end
 function Library:GetGlassOpticalQualityStatus()
+    local ok, level = _pcall(function() return settings().Rendering.QualityLevel end)
     return {
-        Requested = false,
-        RenderLevel = nil,
-        RefractionQualityActive = false,
-        Error = nil,
+        Requested = GlassEngine.OpticalQualityEnabled,
+        RenderLevel = ok and _tostring(level) or nil,
+        RefractionQualityActive = ok and level == Enum.QualityLevel.Level21,
+        Error = Library.LastGlassQualityError,
     }
 end
 
--- 中文說明
+-- The mode controls the center only. The 3D lens shoulder remains refractive.
 function Library:SetGlassCenterMode(mode)
     if mode ~= "PreserveEffects" and mode ~= "NativeBlur" then
         error('Glass center mode must be "PreserveEffects" or "NativeBlur"', 2)
@@ -2904,7 +2947,7 @@ function Library:GetGlassCardClarity()
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 4: State, Controller & Two-Way Binding
 --// ============================================================================
 local function AttachTwoWayAPI(controller, options)
     options = options or {}
@@ -3084,7 +3127,7 @@ local function AttachTwoWayAPI(controller, options)
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 5: Config Store (Exact Compatibility with New-Library.lua)
 --// ============================================================================
 local ConfigStore = {}
 ConfigStore.__index = ConfigStore
@@ -3530,7 +3573,7 @@ function Library:LoadConfig(fileName, silent)
 end
 
 --// ============================================================================
--- 中文說明
+--// Section 6: Dynamic Island Notification, Status & Hold-Panel Controller
 --// ============================================================================
 local STATUS_ACCENT_PRESETS = {
     Dark = Color3.fromRGB(255, 255, 255),
@@ -3672,7 +3715,7 @@ local function ComputeCompactPillWidth(text)
     end
     local fontSize = _mclamp(_mround(13 * CurrentFontScale), 9, 24)
     local bounds = MeasureTextBounds(str, fontSize, 2000)
-    -- 中文說明
+    -- Left dot(36px) + text + gap(12px) + right audio bars(34px) + safety(18px)
     return _mclamp(_mfloor(bounds.X + 100 + 0.5), Island.MinCompactWidth, maxAllowed)
 end
 
@@ -3846,7 +3889,7 @@ local function LayoutExpandedIslandContent(titleText, descText, footerText)
 
     Island.FooterRow.Position = UDim2.new(0, 22, 0, cursorY)
     Island.FooterRow.Size = UDim2.new(1, -44, 0, geom.FooterH)
-    Island.StatusFooter.Text = footerText or "點擊靈動島關閉"
+    Island.StatusFooter.Text = footerText or "Tap island to dismiss"
     Island.StatusFooter.TextSize = geom.FooterSize
     Island.DismissHint.TextSize = _mmax(9, geom.FooterSize - 1)
     return geom
@@ -3865,7 +3908,7 @@ local function EnsureDynamicIsland()
 
     local sg = Instance.new("ScreenGui")
     sg.Name = "RACNLG_DynamicIsland"
-    -- 中文說明
+    -- Use viewport coordinates so the drag position ignores the Roblox top bar.
     sg.ScreenInsets = Enum.ScreenInsets.None
     sg.ResetOnSpawn = false
     sg.IgnoreGuiInset = true
@@ -4147,7 +4190,7 @@ local function EnsureDynamicIsland()
     statusFooter.BackgroundTransparency = 1
     statusFooter.Size = UDim2.new(0.68, 0, 1, 0)
     statusFooter.FontFace = CurrentFont
-    statusFooter.Text = "點擊靈動島關閉"
+    statusFooter.Text = "Tap island to dismiss"
     statusFooter.TextColor3 = t.IslandAccent
     statusFooter.TextSize = 11
     statusFooter.TextTruncate = Enum.TextTruncate.AtEnd
@@ -4193,7 +4236,7 @@ local function EnsureDynamicIsland()
     progressBar.Parent = progressTrack
     Instance.new("UICorner", progressBar).CornerRadius = UDim.new(1, 0)
 
-    -- 中文說明
+    -- Hold-to-Expand Panel (0.5s press & hold reveals live tracker / materials)
     local holdContainer = Instance.new("CanvasGroup")
     holdContainer.Name = "HoldPanelView"
     holdContainer.Size = UDim2.fromScale(1, 1)
@@ -4402,7 +4445,7 @@ local function EnsureDynamicIsland()
     Island.HoldHintLabel = holdHintLabel
     Island.GlassSurface = glassSurface
 
-    -- 中文說明
+    -- Double-click the audio bars, holding the second press for 0.5 s to drag.
     do
         local inputService = game:GetService("UserInputService")
         local saved = Env.RACNLG_IslandPosition
@@ -4461,7 +4504,7 @@ local function EnsureDynamicIsland()
                 task.delay(HOLD_TO_DRAG, function()
                     if token ~= pressToken or not pressedInput or not grip.Parent or not btn.Parent or not sg.Enabled then return end
                     dragging = true
-                    -- 中文說明
+                    -- Start at the unlock point so movement during the hold never jumps the pill.
                     startInput = latestPointer
                     startPosition = Vector2.new(btn.Position.X.Offset, btn.Position.Y.Offset)
                 end)
@@ -5136,21 +5179,21 @@ RefreshDynamicIslandLayout = function()
     end
     local titleStr = Island.ExpHeader and Island.ExpHeader.Text or Island.CompactTitleText
     local descStr = (Island.ExpBodyScroll and Island.ExpBodyScroll.Visible and Island.ExpBody) and Island.ExpBody.Text or ""
-    local footerStr = Island.StatusFooter and Island.StatusFooter.Text or "點擊靈動島關閉"
+    local footerStr = Island.StatusFooter and Island.StatusFooter.Text or "Tap island to dismiss"
     local geom = LayoutExpandedIslandContent(titleStr, descStr, footerStr)
     Island.Button.Position = UDim2.new(0.5, 0, 0, geom.TopY)
     Island.Button.Size = UDim2.fromOffset(geom.Width, geom.Height)
     Island.Corner.CornerRadius = UDim.new(0, geom.Corner)
 end
 
--- 中文說明
+-- Ambient compact pill pulse & audio bars (~30Hz throttled)
 local islandAnimAccum = 0
 TrackConn(RunService.RenderStepped:Connect(function(dt)
     if Session.Destroyed or IsAllUIHidden then return end
     if not Island.Gui or not Island.Gui.Enabled or not Island.Button or not Island.Button.Parent then return end
     if not Island.CompactContainer or not Island.CompactContainer.Visible then return end
     islandAnimAccum += dt
-    if islandAnimAccum < 0.2 then return end
+    if islandAnimAccum < 0.032 then return end
     islandAnimAccum = 0
     local t = _osClock()
     local waveProgress = (_msin(t * 3) + 1) * 0.5
@@ -5324,7 +5367,7 @@ end
 Library.Notify = Library.SendNotification
 
 --// ============================================================================
--- 中文說明
+--// Complete Cleanup Hook (Idempotent & Ownership-Scoped)
 --// ============================================================================
 local function CleanupAll()
     if Session.Destroyed then return end
@@ -5382,7 +5425,7 @@ end
 Env.RACNLiquidGlassLibraryCleanup = CleanupAll
 
 --// ============================================================================
--- 中文說明
+--// Section 7: Window Chrome, Layout & All RACN Components
 --// ============================================================================
 function Library:CreateWindow(config)
     if Session.Destroyed then return nil end
@@ -5492,9 +5535,9 @@ function Library:CreateWindow(config)
         windowConfig:Flush()
     end))
 
-    -- 中文說明
-    -- 中文說明
-    -- 中文說明
+    -- Crystal-clear Liquid Glass MainFrame (No outer AuraGlow)
+    -- Composite the window at its settled size. Scaling the entire control tree
+    -- repeatedly invalidates glyph/layout work even when Lua layout is cached.
     local m = Instance.new("CanvasGroup", g)
     m.GroupTransparency = 0
     m.Name = "MainFrame"
@@ -6369,8 +6412,8 @@ function Library:CreateWindow(config)
             local mainTarget = savedMainCenter or Vector2.new(vpW * 0.5, vpH * 0.5)
             local mainSz = savedMainSize or Vector2.new(600, 525)
 
-            -- 中文說明
-            -- 中文說明
+            -- Commit the restore immediately. A later midpoint from an interrupted
+            -- morph must never leave the window logically restored but still hidden.
             AnimateWindowOpen(savedRestorePos or UDim2.new(0.5, 0, 0.5, 0), true)
             PlayLiquidBubbleMorph("burst", mainTarget, mainSz, 0.01, nil, nil, nil)
         end
@@ -6586,7 +6629,7 @@ function Library:CreateWindow(config)
                 else
                     local post = elapsed - IMPLODE_AT
 
-                    -- 中文說明
+                    -- Core BOOM flash
                     if post <= 0.26 then
                         local fFrac = post / 0.26
                         local fInv = 1 - fFrac
@@ -6600,7 +6643,7 @@ function Library:CreateWindow(config)
                         coreFlash.Visible = false
                     end
 
-                    -- 中文說明
+                    -- Primary white expanding shockwave circle
                     local r1Frac = _mclamp(post / 0.50, 0, 1)
                     if r1Frac < 1 then
                         local r1Inv = 1 - r1Frac
@@ -6614,7 +6657,7 @@ function Library:CreateWindow(config)
                         shockRing1.Visible = false
                     end
 
-                    -- 中文說明
+                    -- Secondary theme-accent shockwave circle
                     local r2Post = post - 0.04
                     if r2Post >= 0 then
                         local r2Frac = _mclamp(r2Post / 0.46, 0, 1)
@@ -6631,7 +6674,7 @@ function Library:CreateWindow(config)
                         end
                     end
 
-                    -- 中文說明
+                    -- Radial particle burst outward
                     for i = 1, MAX_MORPH_BUBBLES do
                         local b = bubblePool[i]
                         local pFrac = post / b.BoomDur
@@ -6807,7 +6850,7 @@ function Library:CreateWindow(config)
                 end
             end)
         end
-        -- 中文說明
+        -- Allocate the reusable droplets during window startup, not on the first key press.
         task.defer(function() if not windowDestroyed and not Session.Destroyed then EnsureBubblePool() end end)
 
     end
@@ -6972,8 +7015,8 @@ function Library:CreateWindow(config)
         PlayTween(m, TweenInfo.new(0.08, Enum.EasingStyle.Quad), { GroupTransparency = 1 })
         task.delay(0.09, function()
             if windowDestroyed or windowAnimGen ~= myGen then return end
-            -- 中文說明
-            -- 中文說明
+            -- One settled resize avoids reallocating the group's render target on
+            -- every tween frame. Reflow while it is still visually transparent.
             m.Size = targetSize
             m.Position = UDim2.new(0.5, 0, 0.5, 0)
             mainCorner.CornerRadius = targetCorner
@@ -7134,12 +7177,10 @@ function Library:CreateWindow(config)
     LogoFrame.Name = "LogoArea"
     LogoFrame.BackgroundTransparency = 1
     LogoFrame.LayoutOrder = 1
-    LogoFrame.Size = UDim2.new(1, -10, 0, 100)
+    LogoFrame.Size = UDim2.new(1, -10, 0, 120)
 
     local logoIcon = Instance.new("ImageLabel", LogoFrame)
-    logoIcon.AnchorPoint = Vector2.new(0.5, 0.5)
-    logoIcon.Position = UDim2.new(0.5, 0, 0.5, 0)
-    logoIcon.Size = UDim2.new(0.84, 0, 0.84, 0)
+    logoIcon.Size = UDim2.new(1, 0, 1, 0)
     logoIcon.BackgroundTransparency = 1
     logoIcon.ScaleType = Enum.ScaleType.Fit
 
@@ -7182,7 +7223,7 @@ function Library:CreateWindow(config)
     SearchBox.BackgroundTransparency = 1
     SearchBox.Font = Enum.Font.GothamBold
     SearchBox.Text = ""
-    SearchBox.PlaceholderText = "搜尋分頁..."
+    SearchBox.PlaceholderText = "Search Tab..."
     SearchBox.PlaceholderColor3 = Themes[CurrentTheme].DescTextColor
     SearchBox.TextSize = 12
     SearchBox.TextXAlignment = Enum.TextXAlignment.Left
@@ -7205,7 +7246,7 @@ function Library:CreateWindow(config)
         end
     end)
 
-    -- 中文說明
+    -- Liquid Glass DropdownSearchPopup
     local DropdownSearchPopup = Instance.new("Frame", m)
     DropdownSearchPopup.Name = "DropdownSearchPopup"
     DropdownSearchPopup.Size = UDim2.new(0, 260, 0, 40)
@@ -7349,7 +7390,7 @@ function Library:CreateWindow(config)
         CloseActiveDropdownPopup()
     end)
 
-    -- 中文說明
+    -- Built-in Debug Function Tracker (distinguishes script defaults vs player-enabled switches)
     local debugState = {
         Entries = {},
         Order = {},
@@ -7458,7 +7499,7 @@ function Library:CreateWindow(config)
         }
     end
 
-    -- 中文說明
+    -- Modern translucent Liquid Glass row container with top-lit specular border
     local function CreateGlassRowContainer(parent, height, cornerRadius, pageRef)
         local r = cornerRadius or 14
         local row = Instance.new("Frame", parent)
@@ -7468,7 +7509,7 @@ function Library:CreateWindow(config)
         _tinsert(UI_Elements.Containers, row)
         Instance.new("UICorner", row).CornerRadius = UDim.new(0, r)
 
-        -- 中文說明
+        -- Subtle top-to-bottom glass surface sheen
         local rowFillGrad = Instance.new("UIGradient", row)
         rowFillGrad.Rotation = 90
         rowFillGrad.Transparency = NumberSequence.new({
@@ -7646,7 +7687,7 @@ function Library:CreateWindow(config)
             tabSwitchGen += 1
             local myGen = tabSwitchGen
 
-            -- 中文說明
+            -- Cute squishy spring bounce on clicked sidebar tab pill
             PlayTween(tabScale, TweenInfo.new(0.07, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), { Scale = 0.93 })
             task.delay(0.07, function()
                 if windowDestroyed or not btn or not btn.Parent then return end
@@ -7672,7 +7713,7 @@ function Library:CreateWindow(config)
                 end
             end
 
-            -- 中文說明
+            -- Smooth bouncy spring entrance for new tab page
             page.Position = UDim2.new(0, 180, 0, 84)
             page.ScrollBarImageTransparency = 1
             pageScale.Scale = 0.975
@@ -8614,7 +8655,7 @@ function Library:CreateWindow(config)
             local row = CreateGlassRowContainer(page, baseRowH, 14)
             row.ClipsDescendants = true
 
-            -- 中文說明
+            -- Rounded clip layer so ripples & light sweeps strictly respect the row's UICorner
             local fxClip = Instance.new("CanvasGroup", row)
             fxClip.Name = "RoundedFxClip"
             fxClip.Size = UDim2.fromScale(1, 1)
@@ -8814,7 +8855,7 @@ function Library:CreateWindow(config)
                 local myGen = clickGen
                 isClicked = true
 
-                -- 中文說明
+                -- Phase 1: Lift capsule & droplet into luminous Liquid Glass state
                 PlayTween(uiScale, TweenInfo.new(0.16, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1.15 })
                 PlayTween(pillVisual, TweenInfo.new(0.14, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
                     BackgroundColor3 = Themes[CurrentTheme].PillBg or Themes[CurrentTheme].ContainerBg,
@@ -8832,7 +8873,7 @@ function Library:CreateWindow(config)
                     Position = UDim2.new(1, -21, 0, -1),
                 })
 
-                -- 中文說明
+                -- Rounded pearl-white glass sheen sweep across container
                 sheenOverlay.BackgroundTransparency = 0.74
                 sheenGrad.Offset = Vector2.new(-1.3, 0)
                 local sweepTw = PlayTween(sheenGrad, TweenInfo.new(0.50, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
@@ -8846,7 +8887,7 @@ function Library:CreateWindow(config)
                     end)
                 end
 
-                -- 中文說明
+                -- Rounded clipped hollow Liquid Glass ring ripple (zero sharp corners, zero loud blue)
                 local ripple = Instance.new("Frame")
                 ripple.Name = "LiquidGlassRing"
                 ripple.Parent = fxClip
@@ -8885,7 +8926,7 @@ function Library:CreateWindow(config)
                     ripTween.Completed:Connect(function() _pcall(_destroyInst, ripple) end)
                 end
 
-                -- 中文說明
+                -- Phase 2: Settle back smoothly into resting Liquid Glass capsule
                 task.delay(0.18, function()
                     if windowDestroyed or myGen ~= clickGen or not pillVisual or not pillVisual.Parent then return end
                     isClicked = false
@@ -9071,7 +9112,7 @@ function Library:CreateWindow(config)
 
                 local targetPos = active and UDim2.new(1, -13, 0.5, 0) or UDim2.new(0, 13, 0.5, 0)
 
-                -- 中文說明
+                -- Phase 1: Lift knob up into translucent Liquid Glass droplet
                 PlayTween(ballScale, TweenInfo.new(0.09, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Scale = 1.28 })
                 PlayTween(ball, TweenInfo.new(0.09, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
                     Size = UDim2.new(0, 24, 0, 18),
@@ -9080,10 +9121,10 @@ function Library:CreateWindow(config)
                 PlayTween(ballStroke, TweenInfo.new(0.09, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Transparency = 0.12 })
                 PlayTween(ballSheen, TweenInfo.new(0.09, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { BackgroundTransparency = 0.45 })
 
-                -- 中文說明
+                -- Phase 2: Slide smoothly across track while in Liquid Glass state
                 PlayTween(ball, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Position = targetPos })
 
-                -- 中文說明
+                -- Phase 3: Sink back down & settle smoothly into crisp solid knob
                 task.delay(0.17, function()
                     if windowDestroyed or myGen ~= switchGen or not ball or not ball.Parent then return end
                     PlayTween(ballScale, TweenInfo.new(0.22, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), { Scale = 1 })
@@ -9321,7 +9362,7 @@ function Library:CreateWindow(config)
             local USER_ACTIVE_COLOR = Color3.fromRGB(92, 230, 160)
             local DEFAULT_ACTIVE_COLOR = Color3.fromRGB(190, 218, 245)
 
-            -- 中文說明
+            -- Summary status bar
             local summaryRow = CreateGlassRowContainer(page, 40, 14)
             local summaryDot = Instance.new("Frame", summaryRow)
             summaryDot.Size = UDim2.new(0, 9, 0, 9)
@@ -10163,7 +10204,7 @@ function Library:CreateWindow(config)
                 local rawMax = config.MaxCache
                 local limit = #items
                 if rawMax == false or rawMax == 0 then
-                    -- 中文說明
+                    -- Unlimited cache: stored as lightweight tables until scrolled into view.
                 elseif rawMax ~= nil then
                     local maxN = _mfloor(_tonumber(rawMax) or MAX_HOP_CARD_CACHE)
                     if maxN > 0 and maxN < limit then
@@ -10218,7 +10259,7 @@ function Library:CreateWindow(config)
                     return card
                 end
 
-                -- 中文說明
+                -- Above the initial 50-card limit: keep cached and render on scroll.
                 local ProxyCard = {}
                 function ProxyCard:PlayEnter() end
                 function ProxyCard:Pulse() end
@@ -11507,7 +11548,7 @@ function Library:CreateWindow(config)
             joinBtn.BackgroundColor3 = Themes[CurrentTheme].ToggleActive
             joinBtn.BackgroundTransparency = 0.15
             joinBtn.AutoButtonColor = false
-            joinBtn.Text = "加入伺服器"
+            joinBtn.Text = "Join Server"
             joinBtn.Font = Enum.Font.GothamBold
             joinBtn.TextSize = 11
             joinBtn.TextColor3 = COLOR_WHITE
@@ -11788,10 +11829,9 @@ function Library:CreateWindow(config)
     local r = 0
     local gradStepAccum = 0
     local snowSpawnAccum = 0
-    local orbSnowAccum = 0
     local mini3DAccum = 0
-    local GRAD_STEP_INTERVAL = 0.16
-    local MINI3D_INTERVAL = 0.16
+    local GRAD_STEP_INTERVAL = IS_MOBILE and 0.033 or 0.016
+    local MINI3D_INTERVAL = 0.033
 
     TrackConnection(RunService.RenderStepped:Connect(function(dt)
         if windowDestroyed or Session.Destroyed or IsAllUIHidden then return end
@@ -11808,7 +11848,7 @@ function Library:CreateWindow(config)
                     local rotGrad = UI_Elements.RotatingGradients[i]
                     if rotGrad and rotGrad.Parent then
                         rotGrad.Rotation = r
-                        if rotGrad.Color ~= loopSeq then rotGrad.Color = loopSeq end
+                        rotGrad.Color = loopSeq
                     else
                         _tremove(UI_Elements.RotatingGradients, i)
                     end
@@ -11851,10 +11891,6 @@ function Library:CreateWindow(config)
                 end
             end
 
-            orbSnowAccum += dt
-            if orbSnowAccum >= 0.2 then
-            local orbDt = orbSnowAccum
-            orbSnowAccum = 0
             local pulse = (_msin(now * 3) + 1) * 0.5
             local activeTheme = Themes[CurrentTheme]
 
@@ -11889,8 +11925,8 @@ function Library:CreateWindow(config)
             end
 
             if FallingIconsEnabled then
-                snowSpawnAccum += orbDt
-                if snowSpawnAccum >= 0.5 then
+                snowSpawnAccum += dt
+                if snowSpawnAccum >= 0.22 then
                     snowSpawnAccum = 0
                     SpawnSnowflake(now)
                 end
@@ -11915,7 +11951,6 @@ function Library:CreateWindow(config)
                         end
                     end
                 end
-            end
             end
         end
 
@@ -12011,9 +12046,9 @@ function Library:CreateWindow(config)
     AnimateWindowOpen(UDim2.new(0.5, 0, 0.5, 0))
     _pcall(Library.SendNotification, Library, "Status", "Hub Initialized!")
 
-    local InfoTab = Window:CreateTab("資訊", true, "rbxassetid://132312092981034")
-    InfoTab:CreatePageTitle("資訊中心")
-    InfoTab:CreatePageSubTitle("官方社群與開發者")
+    local InfoTab = Window:CreateTab("Information", true, "rbxassetid://132312092981034")
+    InfoTab:CreatePageTitle("Information Hub")
+    InfoTab:CreatePageSubTitle("Official Community & Developer Credits")
 
     InfoTab:CreateDiscordCard({
         Banner = "RACN_CAT",
@@ -12022,9 +12057,9 @@ function Library:CreateWindow(config)
         Desc = "Join our official Discord community for the latest script updates, dedicated support, and community discussions!",
         Invite = "https://discord.gg/aTHb57Mqg6",
     })
-    InfoTab:CreateParagraph("系統版本", "RACN Hub UI Library • v" .. Library.Version)
+    InfoTab:CreateParagraph("System Version", "RACN Hub UI Library • v" .. Library.Version)
 
-    local dfSettingsTab = Window:CreateTab("設定與主題", false, "rbxassetid://136384267867469")
+    local dfSettingsTab = Window:CreateTab("Config & Themes", false, "rbxassetid://136384267867469")
 
     dfSettingsTab:CreatePageTitle("Configuration")
 
@@ -12047,7 +12082,7 @@ function Library:CreateWindow(config)
 
     dfSettingsTab:CreateConfigBoard("Paste JSON config below to sync all settings")
 
-    -- 中文說明
+    -- Consolidated Themes & Liquid Glass Customization
     dfSettingsTab:CreatePageTitle("Themes")
     dfSettingsTab:CreatePageSubTitle("Liquid Glass & Appearance")
 
@@ -12087,6 +12122,15 @@ function Library:CreateWindow(config)
         "Glass_RimScatter"
     )
 
+    opticalQualityCtrl = dfSettingsTab:CreateSwitch(
+        "Glass High Quality (PC)", GlassEngine.OpticalQualityEnabled,
+        "Enable true lensing at a higher graphics cost. Restores the previous render level when disabled or unloaded.",
+        function(enabled)
+            if syncingGlassUI then return end
+            Library:SetGlassOpticalQualityEnabled(enabled)
+        end,
+        "Glass_OpticalQuality"
+    )
 
     centerModeCtrl = dfSettingsTab:CreateDropdown(
         "Glass Center", GlassOptions.CenterMode, { "PreserveEffects", "NativeBlur" },
@@ -12315,7 +12359,7 @@ function Library:CreateWindow(config)
         end
     end
 
-    dfSettingsTab:CreateSwitch("飄落圖示", false, "啟用飄落主題圖示效果（預設關閉）", function(state)
+    dfSettingsTab:CreateSwitch("Falling Icons", false, "Enable falling theme icons effect (Default: Off)", function(state)
         SetFallingIconsEnabled(state)
     end, "Theme_FallingIcons")
 
